@@ -108,6 +108,34 @@ func (cli *Client) DoRequest(ctx context.Context, req *http.Request) (*http.Resp
 	return resp, nil
 }
 
+func (cli *Client) DoRequestWithRuntimeHook(ctx context.Context, req *http.Request, runtimeHooks ...Hook) (*http.Response, error) {
+	if err := cli.prepareRequest(ctx, req); err != nil {
+		return nil, err
+	}
+	for _, hook := range runtimeHooks {
+		if err := hook.PrepareRequest(ctx, req); err != nil {
+			if err := hook.OnRequestError(ctx, req, err); err != nil {
+				return nil, err
+			}
+		}
+	}
+	resp, err := cli.RawClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	for _, hook := range runtimeHooks {
+		if err := hook.ProcessResponse(ctx, req, resp); err != nil {
+			if err := hook.OnResponseError(ctx, req, resp, err); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := cli.processResponse(ctx, req, resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 func (cli *Client) Get(ctx context.Context, path string, opts *HTTPOptions) (*http.Response, error) {
 	req, err := cli.NewRequest(ctx, http.MethodGet, path, opts)
 	if err != nil {
